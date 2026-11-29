@@ -57,3 +57,18 @@ Relevé du 29 novembre 2026.
   plaque roule sur la plateforme et donne son modèle, son type et son statut.
 - **Piste :** réserver la route au propriétaire du véhicule et aux administrateurs,
   comme les autres listes de gestion.
+
+## 6. Pas de jeton de service à service pour Feign
+
+- **Où :** client `UserClient` (module `clients`), utilisé par billetterieservice et
+  immobilierservice ; routes `/user/getUser/**` et `/user/by-role/**` de userservice.
+- **Défaut :** Feign appelle userservice sans aucun jeton. Ces routes acceptent donc
+  l'appel anonyme. Depuis le 29 novembre 2026, la passerelle les refuse et
+  userservice rejette tout jeton d'utilisateur non administrateur, mais l'appel
+  sans jeton reste ouvert.
+- **Risque :** tout processus qui atteint le réseau Docker ou le port local du
+  serveur (`127.0.0.1:18091` en test, `127.0.0.1:8091` en production) lit le compte
+  de n'importe quel utilisateur.
+- **Piste :** un client OAuth2 `client_credentials` déclaré dans authorizationserver,
+  un `RequestInterceptor` Feign qui y obtient un jeton de service, et des routes
+  internes réservées à ce jeton.
