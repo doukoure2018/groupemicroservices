@@ -72,6 +72,14 @@ class AdminRoutesTest {
     }
 
     @Test
+    void laListeDesComptesEstInterditeAuxNonAdministrateurs() throws Exception {
+        mvc.perform(get("/user/list").with(VOYAGEUR)).andExpect(status().isForbidden());
+        mvc.perform(get("/user/list").with(TRANSPORTEUR)).andExpect(status().isForbidden());
+        mvc.perform(get("/user/list").with(compte("backoffice", "ADMIN_BACKOFFICE"))).andExpect(status().isForbidden());
+        verifyNoInteractions(userService);
+    }
+
+    @Test
     void lesLecturesDuMotDePasseEtParEmailNExistentPlus() throws Exception {
         for (String route : List.of("/user/credential/super", "/user/user/innovatechsolutions119@gmail.com")) {
             mvc.perform(get(route).with(VOYAGEUR))

@@ -166,6 +166,25 @@ class GestionComptesTest {
         verify(repository).createAccountUser(any(), any(), any(), any(), any(), eq("ADMIN"));
     }
 
+    // ---------- Lister les comptes ----------
+
+    @Test
+    void laListeDesComptesSelonLAuteur() {
+        when(repository.getUsers()).thenReturn(java.util.List.of(
+                User.builder().userUuid("super").role("SUPER_ADMIN").build(),
+                User.builder().userUuid("backoffice").role("ADMIN_BACKOFFICE").build(),
+                User.builder().userUuid("multi").role("ADMIN_BACKOFFICE,MANAGER").build(),
+                User.builder().userUuid("manager").role("MANAGER").build(),
+                User.builder().userUuid("voyageur").role("USER").build()));
+
+        assertEquals(5, service.listerComptes("super").size());
+        assertEquals(java.util.List.of("manager", "voyageur"),
+                service.listerComptes("admin").stream().map(User::getUserUuid).toList());
+        assertThrows(AccessDeniedException.class, () -> service.listerComptes("backoffice"));
+        assertThrows(AccessDeniedException.class, () -> service.listerComptes("manager"));
+        assertThrows(AccessDeniedException.class, () -> service.listerComptes("voyageur"));
+    }
+
     private static <T> T eq(T valeur) {
         return org.mockito.ArgumentMatchers.eq(valeur);
     }

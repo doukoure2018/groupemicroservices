@@ -179,10 +179,15 @@ public class UserResource {
         userService.doResetPassword(passwordRequest.getUserUuid(),passwordRequest.getToken(),passwordRequest.getPassword(),passwordRequest.getConfirmPassword());
         return ok(getResponse(request, emptyMap(), "Password reset Successfully. You may login now", OK));
     }
-    // When user is logged in
+    /**
+     * Admin : liste des comptes (page Utilisateurs). Était ouverte à tout compte
+     * connecté, avec l'e-mail, le téléphone et le rôle de chacun.
+     */
     @GetMapping("/list")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> getUsers(@NotNull Authentication authentication, HttpServletRequest request) {
-        return ok(getResponse(request, Map.of("users",userService.getUsers()), "List of Users Retreived Successfully", OK));
+        return ok(getResponse(request, Map.of("users", userService.listerComptes(authentication.getName())),
+                "List of Users Retreived Successfully", OK));
     }
 
     // Feign M2M (immobilierservice → routing leads back-office). Renvoie List<User>

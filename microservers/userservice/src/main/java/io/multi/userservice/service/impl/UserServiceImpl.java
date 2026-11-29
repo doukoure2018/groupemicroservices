@@ -343,8 +343,12 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<User> getUsers() {
-        return userRepository.getUsers();
+    public List<User> listerComptes(String acteurUuid) {
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "lister les comptes");
+        List<User> comptes = userRepository.getUsers();
+        if (acteur.superAdmin()) return comptes;
+        // Un ADMIN ne gère pas les comptes privilégiés : il ne les voit pas non plus.
+        return comptes.stream().filter(u -> roles(u).stream().noneMatch(ROLES_PRIVILEGIES::contains)).toList();
     }
 
     @Override

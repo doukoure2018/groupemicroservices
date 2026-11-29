@@ -49,7 +49,11 @@ public interface UserService {
     User basculerActivationParAdmin(String acteurUuid, String cibleUuid);
     void resetPassword(String email);
     void doResetPassword(String userUuid, String token, String password, String confirmPassword);
-    List<User> getUsers();
+    /**
+     * Liste des comptes pour la page Utilisateurs : tout pour un SUPER_ADMIN,
+     * sans les comptes privilégiés pour un ADMIN, refusée aux autres.
+     */
+    List<User> listerComptes(String acteurUuid);
     List<User> getUsersByRole(String roleName);
 
     List<Role> getRoles();
