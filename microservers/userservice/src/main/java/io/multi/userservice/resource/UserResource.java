@@ -155,26 +155,11 @@ public class UserResource {
     // changer SON PROPRE rôle, jusqu'à SUPER_ADMIN. Aucun client ne l'appelait.
     // Le seul chemin est désormais PATCH /user/{userUuid}/role.
 
-    // When user is logged in
-    @PatchMapping("/toggleaccountexpired")
-    public ResponseEntity<Response> toggleaccountexpired(@NotNull Authentication authentication, HttpServletRequest request) {
-        var user = userService.toggleAccountExpired(authentication.getName());
-        return ok(getResponse(request, Map.of("user",user), "User Updated Successfully", OK));
-    }
-
-    // When user is logged in
-    @PatchMapping("/toggleaccountlocked")
-    public ResponseEntity<Response> toggleaccountlocked(@NotNull Authentication authentication, HttpServletRequest request) {
-        var user = userService.toggleAccountLocked(authentication.getName());
-        return ok(getResponse(request, Map.of("user",user), "User Updated Successfully", OK));
-    }
-
-    // When user is logged in
-    @PatchMapping("/toggleaccountenabled")
-    public ResponseEntity<Response> toggleaccountenabled(@NotNull Authentication authentication, HttpServletRequest request) {
-        var user = userService.toggleAccountEnabled(authentication.getName());
-        return ok(getResponse(request, Map.of("user",user), "User Updated Successfully", OK));
-    }
+    // PATCH /user/toggleaccountexpired, /toggleaccountlocked et /toggleaccountenabled
+    // ont été retirés : ils basculaient l'état du compte connecté lui-même, si bien
+    // qu'un compte bloqué par un administrateur se débloquait seul tant que son
+    // jeton restait valide. Aucun client ne les appelait. Le blocage passe par
+    // PATCH /user/{userUuid}/toggle-enabled, réservé aux administrateurs.
 
     // When user is logged in
     @PostMapping("/updatepassword")

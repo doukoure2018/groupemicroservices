@@ -71,6 +71,18 @@ class AdminRoutesTest {
     }
 
     @Test
+    void lesBasculesSurSonPropreCompteNExistentPlus() throws Exception {
+        for (String route : List.of("/user/toggleaccountenabled", "/user/toggleaccountlocked", "/user/toggleaccountexpired")) {
+            mvc.perform(patch(route).with(VOYAGEUR))
+                    .andExpect(result -> {
+                        int code = result.getResponse().getStatus();
+                        if (code < 400) throw new AssertionError(route + " répond encore " + code);
+                    });
+        }
+        verifyNoInteractions(userService);
+    }
+
+    @Test
     void bloquerUnCompteEstInterditAuxNonAdministrateurs() throws Exception {
         interdit(patch("/user/super/toggle-enabled"), VOYAGEUR);
         interdit(patch("/user/voyageur/toggle-enabled"), TRANSPORTEUR);
