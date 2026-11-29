@@ -131,19 +131,10 @@ public class UserResource {
     }
 
 
-    // When user is  logged in
-    @GetMapping("/user/{email}")
-    public ResponseEntity<Response> getUserEmail(@NotNull Authentication authentication, @PathVariable("email") String email, HttpServletRequest request) {
-        var user= userService.getUserByEmail(email);
-        return ok(getResponse(request, Map.of("user",user), "Profile retrieved", OK));
-    }
-
-    // When user is  logged in
-    @GetMapping("/credential/{userUuid}")
-    public ResponseEntity<Response> getCredential(@NotNull Authentication authentication, @PathVariable("userUuid") String userUuid, HttpServletRequest request) {
-        var credential = userService.getCredential(userUuid);
-        return ok(getResponse(request, Map.of("credential",credential), "Profile retrieved", OK));
-    }
+    // GET /user/user/{email} et GET /user/credential/{userUuid} ont été retirés :
+    // ouverts à tout compte connecté, ils rendaient le compte d'une adresse
+    // quelconque et le mot de passe haché de n'importe quel utilisateur. Ni les
+    // services ni les applications ne les appelaient.
 
     @PatchMapping("/update")
     public ResponseEntity<Response> updateUser(@NotNull Authentication authentication, @RequestBody UserRequest user, HttpServletRequest request) {

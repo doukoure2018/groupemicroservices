@@ -18,6 +18,7 @@ import java.util.List;
 
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -66,6 +67,18 @@ class AdminRoutesTest {
         for (RequestPostProcessor qui : List.of(VOYAGEUR, TRANSPORTEUR)) {
             mvc.perform(post("/user/admin/create").with(qui).contentType(MediaType.APPLICATION_JSON).content(corps))
                     .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void lesLecturesDuMotDePasseEtParEmailNExistentPlus() throws Exception {
+        for (String route : List.of("/user/credential/super", "/user/user/innovatechsolutions119@gmail.com")) {
+            mvc.perform(get(route).with(VOYAGEUR))
+                    .andExpect(result -> {
+                        int code = result.getResponse().getStatus();
+                        if (code < 400) throw new AssertionError(route + " répond encore " + code);
+                    });
         }
         verifyNoInteractions(userService);
     }
