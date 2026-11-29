@@ -151,12 +151,9 @@ public class UserResource {
         return ok(getResponse(request, Map.of("user",updatedUser), "User Updated Successfully", OK));
     }
 
-    // When user is  logged in
-    @PatchMapping("/updateRole")
-    public ResponseEntity<Response> updateRole(@NotNull Authentication authentication, @RequestBody RoleRequest role, HttpServletRequest request) {
-        var updatedRole = userService.updateRole(authentication.getName(), role.getRole());
-        return ok(getResponse(request, Map.of("user",updatedRole), "Role Updated Successfully", OK));
-    }
+    // PATCH /user/updateRole a été retiré : il laissait tout compte connecté
+    // changer SON PROPRE rôle, jusqu'à SUPER_ADMIN. Aucun client ne l'appelait.
+    // Le seul chemin est désormais PATCH /user/{userUuid}/role.
 
     // When user is logged in
     @PatchMapping("/toggleaccountexpired")
@@ -227,15 +224,20 @@ public class UserResource {
         return ok(getResponse(request, Map.of("roles", userService.getRoles()), "Roles retrieved successfully", OK));
     }
 
-    // Admin: Update a user's role by userUuid
+    /**
+     * Admin : change le rôle d'un compte. La route filtre les rôles autorisés ;
+     * le service refait le contrôle complet (acteur relu en base, pas de
+     * changement de son propre rôle, rôles privilégiés réservés au SUPER_ADMIN)
+     * et journalise chaque changement.
+     */
     @PatchMapping("/{userUuid}/role")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> updateUserRole(
             @PathVariable("userUuid") String userUuid,
             @RequestBody RoleRequest role,
             @NotNull Authentication authentication,
             HttpServletRequest request) {
-        log.info("PATCH /user/{}/role - role: {} by admin: {}", userUuid, role.getRole(), authentication.getName());
-        var updatedUser = userService.updateRole(userUuid, role.getRole());
+        var updatedUser = userService.changerRole(authentication.getName(), userUuid, role.getRole());
         return ok(getResponse(request, Map.of("user", updatedUser), "Role updated successfully", OK));
     }
 

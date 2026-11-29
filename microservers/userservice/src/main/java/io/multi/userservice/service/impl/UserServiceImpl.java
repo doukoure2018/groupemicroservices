@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.common.errors.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -192,8 +194,57 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public User updateRole(String userUuid, String role) {
-        return userRepository.updateRole(userUuid, role);
+    public User changerRole(String acteurUuid, String cibleUuid, String nouveauRole) {
+        if (nouveauRole == null || nouveauRole.isBlank()) {
+            throw new ApiException("Le rôle est obligatoire");
+        }
+        String role = nouveauRole.trim().toUpperCase(java.util.Locale.ROOT);
+
+        // Les rôles de l'acteur sont relus en base et non pris dans le jeton :
+        // un administrateur rétrogradé ne doit plus pouvoir agir avec un jeton
+        // encore valide.
+        User acteur = userRepository.getUserByUuid(acteurUuid);
+        Set<String> rolesActeur = roles(acteur);
+        boolean superAdmin = rolesActeur.contains("SUPER_ADMIN");
+        if (!superAdmin && !rolesActeur.contains("ADMIN")) {
+            refuserChangementRole(acteurUuid, cibleUuid, role, "l'acteur n'est ni SUPER_ADMIN ni ADMIN");
+            throw new AccessDeniedException("Seul un administrateur peut changer un rôle");
+        }
+        if (acteurUuid.equals(cibleUuid)) {
+            refuserChangementRole(acteurUuid, cibleUuid, role, "changement de son propre rôle");
+            throw new AccessDeniedException("Vous ne pouvez pas modifier votre propre rôle");
+        }
+
+        User cible = userRepository.getUserByUuid(cibleUuid);
+        Set<String> anciens = roles(cible);
+        boolean toucheUnPrivilege = ROLES_PRIVILEGIES.contains(role) || anciens.stream().anyMatch(ROLES_PRIVILEGIES::contains);
+        if (toucheUnPrivilege && !superAdmin) {
+            refuserChangementRole(acteurUuid, cibleUuid, role, "rôle privilégié donné ou retiré sans être SUPER_ADMIN");
+            throw new AccessDeniedException("Seul un SUPER_ADMIN peut donner ou retirer les rôles ADMIN, ADMIN_BACKOFFICE et SUPER_ADMIN");
+        }
+        if (userRepository.getRoles().stream().noneMatch(r -> role.equals(r.getName()))) {
+            throw new ApiException("Rôle inconnu : " + role);
+        }
+
+        User misAJour = userRepository.updateRole(cibleUuid, role);
+        log.info("Changement de rôle : {} ({}) a fait passer {} ({}) de [{}] à [{}]",
+                acteurUuid, acteur.getEmail(), cibleUuid, cible.getEmail(), String.join(",", anciens), role);
+        return misAJour;
+    }
+
+    /** Rôles qui ouvrent la gestion de toute la plateforme : seul un SUPER_ADMIN les donne ou les retire. */
+    static final Set<String> ROLES_PRIVILEGIES = Set.of("ADMIN", "ADMIN_BACKOFFICE", "SUPER_ADMIN");
+
+    /** Un compte peut porter plusieurs rôles : la lecture les agrège en « A,B ». */
+    private static Set<String> roles(User user) {
+        if (user == null || user.getRole() == null || user.getRole().isBlank()) return Set.of();
+        return java.util.Arrays.stream(user.getRole().split(","))
+                .map(String::trim).filter(r -> !r.isEmpty())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    private void refuserChangementRole(String acteurUuid, String cibleUuid, String role, String motif) {
+        log.warn("Changement de rôle refusé : {} voulait donner [{}] à {} ({})", acteurUuid, role, cibleUuid, motif);
     }
 
     @Override

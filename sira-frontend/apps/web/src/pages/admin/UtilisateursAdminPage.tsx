@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDateFr, type Role, type User } from '@sira/core';
+import { formatDateFr, hasRole, type Role, type User } from '@sira/core';
 import { Button } from 'primereact/button';
 import { Column } from 'primereact/column';
 import { confirmDialog } from 'primereact/confirmdialog';
@@ -10,10 +10,18 @@ import { Tag } from 'primereact/tag';
 import { Toast } from 'primereact/toast';
 import { useMemo, useState } from 'react';
 import { api } from '../../api';
+import { useAuth } from '../../auth-context';
 import { StatCarte, useNotif } from './shared';
 
 /** Rôles qu'un administrateur peut attribuer à la création (le serveur revérifie). */
 const ROLES_ASSIGNABLES = ['ADMIN_CONFORMITE', 'ADMIN_BACKOFFICE', 'CONTROLEUR', 'MANAGER', 'ADMIN'] as const;
+
+/** Mêmes règles que le serveur (UserServiceImpl.changerRole) : seul un SUPER_ADMIN les donne ou les retire. */
+const ROLES_PRIVILEGIES = ['ADMIN', 'ADMIN_BACKOFFICE', 'SUPER_ADMIN'];
+
+function portePrivilege(role: string | undefined): boolean {
+    return (role ?? '').split(',').some((r) => ROLES_PRIVILEGIES.includes(r.trim()));
+}
 
 const LIBELLES_ROLE: Record<string, string> = {
     ADMIN_CONFORMITE: 'Conformité (validation agences)',
@@ -69,6 +77,12 @@ const CREATE_VIDE: CreateForm = { firstName: '', lastName: '', email: '', phone:
 export function UtilisateursAdminPage() {
     const { toast, succes, erreur } = useNotif();
     const queryClient = useQueryClient();
+    const { user: moi } = useAuth();
+    const estSuperAdmin = hasRole(moi, 'SUPER_ADMIN');
+    const peutChangerRoles = estSuperAdmin || hasRole(moi, 'ADMIN');
+    // Personne ne change son propre rôle ; un ADMIN ne touche pas aux comptes privilégiés.
+    const peutChangerRoleDe = (u: User) =>
+        peutChangerRoles && u.userUuid !== moi?.userUuid && (estSuperAdmin || !portePrivilege(u.role));
     const CLE = ['admin-utilisateurs'];
 
     const usersQuery = useQuery({ queryKey: CLE, queryFn: async () => (await api.users.list()).data.users ?? [] });
@@ -109,7 +123,13 @@ export function UtilisateursAdminPage() {
         return source.map((r) => ({ label: LIBELLES_ROLE[r] ?? r, value: r }));
     }, [rolesQuery.data]);
 
-    const tousRoles = useMemo(() => (rolesQuery.data ?? []).map((r: Role) => ({ label: r.name, value: r.name })), [rolesQuery.data]);
+    const tousRoles = useMemo(
+        () =>
+            (rolesQuery.data ?? [])
+                .filter((r: Role) => estSuperAdmin || !ROLES_PRIVILEGIES.includes(r.name ?? ''))
+                .map((r: Role) => ({ label: r.name, value: r.name })),
+        [rolesQuery.data, estSuperAdmin]
+    );
 
     const changerRole = useMutation({
         mutationFn: async () => api.users.updateRole(roleDe!.userUuid!, nouveauRole!),
@@ -259,7 +279,9 @@ export function UtilisateursAdminPage() {
                     body={(u: User) => (
                         <div className="cellule-actions">
                             <Button icon="pi pi-user-edit" rounded text severity="secondary" tooltip="Modifier les infos" onClick={() => ouvrirEdition(u)} />
-                            <Button icon="pi pi-shield" rounded text severity="info" tooltip="Modifier le rôle" onClick={() => ouvrirRole(u)} />
+                            {peutChangerRoleDe(u) && (
+                                <Button icon="pi pi-shield" rounded text severity="info" tooltip="Modifier le rôle" onClick={() => ouvrirRole(u)} />
+                            )}
                             <Button
                                 icon={u.enabled ? 'pi pi-lock' : 'pi pi-lock-open'}
                                 rounded

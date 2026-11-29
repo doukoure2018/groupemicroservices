@@ -27,7 +27,13 @@ public interface UserService {
     User toggleAccountEnabled(String userUuid);
     User toggleCredentialsExpired(String userUuid);
     void updatePassword(String userUuid, String currentPassword, String newPassword, String confirmNewPassword);
-    User updateRole(String userUuid, String role);
+    /**
+     * Change le rôle d'un compte au nom d'un administrateur. Seule porte vers
+     * update_user_role : les règles d'accès sont ici, pas seulement sur la route.
+     *
+     * @param acteurUuid compte connecté qui demande le changement (sujet du jeton)
+     */
+    User changerRole(String acteurUuid, String cibleUuid, String nouveauRole);
     void resetPassword(String email);
     void doResetPassword(String userUuid, String token, String password, String confirmPassword);
     List<User> getUsers();

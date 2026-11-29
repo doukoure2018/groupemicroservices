@@ -7,6 +7,7 @@ import org.apache.kafka.common.errors.ApiException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -32,6 +33,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Response> metier(ApiException e, HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(handleErrorResponse(e.getMessage(), e.getClass().getSimpleName(), request, HttpStatus.BAD_REQUEST));
+    }
+
+    /**
+     * Droit insuffisant (@PreAuthorize ou contrôle du service). Sans ce
+     * gestionnaire, le refus tombait dans le cas général et sortait en 500.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Response> interdit(AccessDeniedException e, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(handleErrorResponse(e.getMessage(), e.getClass().getSimpleName(), request, HttpStatus.FORBIDDEN));
     }
 
     /** Lecture d'une ligne absente qui n'a pas été interceptée plus bas. */
