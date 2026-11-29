@@ -5,7 +5,7 @@ import { BarriereErreur } from './components/BarriereErreur';
 import { TitreDocument } from './components/TitreDocument';
 import './components/pied-de-page.css';
 import { hasRole } from '@sira/core';
-import { AdminLayout, RequireRole, ROLES_ADMIN } from './pages/admin/AdminLayout';
+import { AdminLayout, RequireRole, ROLES_ADMIN, ROLES_GESTION_COMPTES } from './pages/admin/AdminLayout';
 import { ConfidentialitePage } from './pages/ConfidentialitePage';
 import { AgencesAdminPage } from './pages/admin/AgencesAdminPage';
 import { ArriveesAdminPage } from './pages/admin/ArriveesAdminPage';
@@ -86,7 +86,15 @@ export function App() {
                         <Route path="modes-reglement" element={<ModesReglementAdminPage />} />
                         <Route path="partenaires" element={<PartenairesAdminPage />} />
                         {/* Utilisateurs et immobilier */}
-                        <Route path="utilisateurs" element={<UtilisateursAdminPage />} />
+                        {/* Adresse directe comprise : un ADMIN_BACKOFFICE ou un MANAGER voit « Accès restreint ». */}
+                        <Route
+                            path="utilisateurs"
+                            element={
+                                <RequireRole roles={ROLES_GESTION_COMPTES}>
+                                    <UtilisateursAdminPage />
+                                </RequireRole>
+                            }
+                        />
                         <Route path="agences" element={<AgencesAdminPage />} />
                         <Route path="moderation" element={<ModerationAdminPage />} />
                         <Route path="leads" element={<LeadsAdminPage />} />

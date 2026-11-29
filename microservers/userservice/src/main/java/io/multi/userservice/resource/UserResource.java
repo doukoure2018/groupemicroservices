@@ -131,19 +131,10 @@ public class UserResource {
     }
 
 
-    // When user is  logged in
-    @GetMapping("/user/{email}")
-    public ResponseEntity<Response> getUserEmail(@NotNull Authentication authentication, @PathVariable("email") String email, HttpServletRequest request) {
-        var user= userService.getUserByEmail(email);
-        return ok(getResponse(request, Map.of("user",user), "Profile retrieved", OK));
-    }
-
-    // When user is  logged in
-    @GetMapping("/credential/{userUuid}")
-    public ResponseEntity<Response> getCredential(@NotNull Authentication authentication, @PathVariable("userUuid") String userUuid, HttpServletRequest request) {
-        var credential = userService.getCredential(userUuid);
-        return ok(getResponse(request, Map.of("credential",credential), "Profile retrieved", OK));
-    }
+    // GET /user/user/{email} et GET /user/credential/{userUuid} ont été retirés :
+    // ouverts à tout compte connecté, ils rendaient le compte d'une adresse
+    // quelconque et le mot de passe haché de n'importe quel utilisateur. Ni les
+    // services ni les applications ne les appelaient.
 
     @PatchMapping("/update")
     public ResponseEntity<Response> updateUser(@NotNull Authentication authentication, @RequestBody UserRequest user, HttpServletRequest request) {
@@ -151,33 +142,15 @@ public class UserResource {
         return ok(getResponse(request, Map.of("user",updatedUser), "User Updated Successfully", OK));
     }
 
-    // When user is  logged in
-    @PatchMapping("/updateRole")
-    public ResponseEntity<Response> updateRole(@NotNull Authentication authentication, @RequestBody RoleRequest role, HttpServletRequest request) {
-        var updatedRole = userService.updateRole(authentication.getName(), role.getRole());
-        return ok(getResponse(request, Map.of("user",updatedRole), "Role Updated Successfully", OK));
-    }
+    // PATCH /user/updateRole a été retiré : il laissait tout compte connecté
+    // changer SON PROPRE rôle, jusqu'à SUPER_ADMIN. Aucun client ne l'appelait.
+    // Le seul chemin est désormais PATCH /user/{userUuid}/role.
 
-    // When user is logged in
-    @PatchMapping("/toggleaccountexpired")
-    public ResponseEntity<Response> toggleaccountexpired(@NotNull Authentication authentication, HttpServletRequest request) {
-        var user = userService.toggleAccountExpired(authentication.getName());
-        return ok(getResponse(request, Map.of("user",user), "User Updated Successfully", OK));
-    }
-
-    // When user is logged in
-    @PatchMapping("/toggleaccountlocked")
-    public ResponseEntity<Response> toggleaccountlocked(@NotNull Authentication authentication, HttpServletRequest request) {
-        var user = userService.toggleAccountLocked(authentication.getName());
-        return ok(getResponse(request, Map.of("user",user), "User Updated Successfully", OK));
-    }
-
-    // When user is logged in
-    @PatchMapping("/toggleaccountenabled")
-    public ResponseEntity<Response> toggleaccountenabled(@NotNull Authentication authentication, HttpServletRequest request) {
-        var user = userService.toggleAccountEnabled(authentication.getName());
-        return ok(getResponse(request, Map.of("user",user), "User Updated Successfully", OK));
-    }
+    // PATCH /user/toggleaccountexpired, /toggleaccountlocked et /toggleaccountenabled
+    // ont été retirés : ils basculaient l'état du compte connecté lui-même, si bien
+    // qu'un compte bloqué par un administrateur se débloquait seul tant que son
+    // jeton restait valide. Aucun client ne les appelait. Le blocage passe par
+    // PATCH /user/{userUuid}/toggle-enabled, réservé aux administrateurs.
 
     // When user is logged in
     @PostMapping("/updatepassword")
@@ -206,10 +179,15 @@ public class UserResource {
         userService.doResetPassword(passwordRequest.getUserUuid(),passwordRequest.getToken(),passwordRequest.getPassword(),passwordRequest.getConfirmPassword());
         return ok(getResponse(request, emptyMap(), "Password reset Successfully. You may login now", OK));
     }
-    // When user is logged in
+    /**
+     * Admin : liste des comptes (page Utilisateurs). Était ouverte à tout compte
+     * connecté, avec l'e-mail, le téléphone et le rôle de chacun.
+     */
     @GetMapping("/list")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> getUsers(@NotNull Authentication authentication, HttpServletRequest request) {
-        return ok(getResponse(request, Map.of("users",userService.getUsers()), "List of Users Retreived Successfully", OK));
+        return ok(getResponse(request, Map.of("users", userService.listerComptes(authentication.getName())),
+                "List of Users Retreived Successfully", OK));
     }
 
     // Feign M2M (immobilierservice → routing leads back-office). Renvoie List<User>
@@ -227,53 +205,67 @@ public class UserResource {
         return ok(getResponse(request, Map.of("roles", userService.getRoles()), "Roles retrieved successfully", OK));
     }
 
-    // Admin: Update a user's role by userUuid
+    /**
+     * Admin : change le rôle d'un compte. La route filtre les rôles autorisés ;
+     * le service refait le contrôle complet (acteur relu en base, pas de
+     * changement de son propre rôle, rôles privilégiés réservés au SUPER_ADMIN)
+     * et journalise chaque changement.
+     */
     @PatchMapping("/{userUuid}/role")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> updateUserRole(
             @PathVariable("userUuid") String userUuid,
             @RequestBody RoleRequest role,
             @NotNull Authentication authentication,
             HttpServletRequest request) {
-        log.info("PATCH /user/{}/role - role: {} by admin: {}", userUuid, role.getRole(), authentication.getName());
-        var updatedUser = userService.updateRole(userUuid, role.getRole());
+        var updatedUser = userService.changerRole(authentication.getName(), userUuid, role.getRole());
         return ok(getResponse(request, Map.of("user", updatedUser), "Role updated successfully", OK));
     }
 
     // ===== Gestion admin des comptes (créer / bloquer / modifier un user ciblé) =====
 
-    /** Admin : crée un compte backoffice (rôle whitelisté, actif, mot de passe temporaire). */
+    /**
+     * Admin : crée un compte backoffice (rôle whitelisté, actif, mot de passe
+     * temporaire). La permission user:create, que porte le rôle MANAGER,
+     * n'ouvre plus cette route : un transporteur pouvait créer un compte ADMIN.
+     */
     @PostMapping("/admin/create")
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN','user:create')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> adminCreateUser(@Valid @RequestBody AdminCreateUserRequest req,
                                                     @NotNull Authentication authentication,
                                                     HttpServletRequest request) {
-        log.info("POST /user/admin/create - {} (rôle {}) par {}", req.getEmail(), req.getRoleName(), authentication.getName());
-        var user = userService.createBackofficeUser(req.getFirstName(), req.getLastName(),
+        var user = userService.createBackofficeUser(authentication.getName(), req.getFirstName(), req.getLastName(),
                 req.getEmail(), req.getPhone(), req.getPassword(), req.getRoleName());
         return created(getUri()).body(getResponse(request, Map.of("user", user), "Utilisateur créé et activé", CREATED));
     }
 
-    /** Admin : bloque/débloque un user ciblé par uuid (toggle enabled). */
+    /**
+     * Admin : bloque/débloque un user ciblé par uuid (toggle enabled). La
+     * permission user:update, que porte le rôle USER, n'ouvre plus cette route.
+     */
     @PatchMapping("/{userUuid}/toggle-enabled")
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN','user:update')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> adminToggleEnabled(@PathVariable("userUuid") String userUuid,
                                                        @NotNull Authentication authentication,
                                                        HttpServletRequest request) {
-        log.info("PATCH /user/{}/toggle-enabled par {}", userUuid, authentication.getName());
-        var user = userService.toggleAccountEnabled(userUuid);
+        var user = userService.basculerActivationParAdmin(authentication.getName(), userUuid);
         return ok(getResponse(request, Map.of("user", user), "Statut du compte modifié", OK));
     }
 
-    /** Admin : modifie un user ciblé par uuid (nom, prénom, email, téléphone). */
+    /**
+     * Admin : modifie un user ciblé par uuid (nom, prénom, email, téléphone).
+     * La permission user:update n'ouvre plus cette route : le rôle USER la porte,
+     * et tout voyageur pouvait changer l'e-mail d'un autre compte puis le
+     * reprendre par « mot de passe oublié ».
+     */
     @PatchMapping("/{userUuid}/update")
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN','user:update')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> adminUpdateUser(@PathVariable("userUuid") String userUuid,
                                                     @RequestBody UserRequest user,
                                                     @NotNull Authentication authentication,
                                                     HttpServletRequest request) {
-        log.info("PATCH /user/{}/update par {}", userUuid, authentication.getName());
-        var updated = userService.updateUser(userUuid, user.getFirstName(), user.getLastName(),
-                user.getEmail(), user.getPhone(), user.getBio(), user.getAddress());
+        var updated = userService.modifierCompteParAdmin(authentication.getName(), userUuid, user.getFirstName(),
+                user.getLastName(), user.getEmail(), user.getPhone(), user.getBio(), user.getAddress());
         return ok(getResponse(request, Map.of("user", updated), "Utilisateur mis à jour", OK));
     }
     // When user is logged in

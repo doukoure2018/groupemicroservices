@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.common.errors.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -162,10 +164,16 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional
-    public User createBackofficeUser(String firstName, String lastName, String email,
+    public User createBackofficeUser(String acteurUuid, String firstName, String lastName, String email,
                                      String phone, String password, String roleName) {
         if (roleName == null || !ROLES_BACKOFFICE_AUTORISES.contains(roleName)) {
             throw new ApiException("Rôle non autorisé pour un compte backoffice : " + roleName);
+        }
+        // Sans ce contrôle, un MANAGER (permission user:create) créait un compte ADMIN.
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "créer un compte");
+        if (ROLES_PRIVILEGIES.contains(roleName) && !acteur.superAdmin()) {
+            log.warn("Création refusée : {} n'est pas SUPER_ADMIN et voulait créer un compte {}", acteurUuid, roleName);
+            throw new AccessDeniedException("Seul un SUPER_ADMIN peut créer un compte ADMIN ou ADMIN_BACKOFFICE");
         }
         // Crée le compte (username auto-généré), l'active immédiatement (pas d'email
         // de vérification : c'est l'admin qui le crée avec un mot de passe temporaire).
@@ -176,7 +184,8 @@ public class UserServiceImpl implements UserService {
         if (phone != null && !phone.isBlank()) {
             userRepository.updateUser(user.getUserUuid(), firstName, lastName, email, phone, null, null);
         }
-        log.info("Compte backoffice créé et activé : {} (rôle {})", email, roleName);
+        log.info("Compte backoffice créé et activé : {} (rôle {}) par {} ({})",
+                email, roleName, acteurUuid, acteur.compte().getEmail());
         return userRepository.getUserByUuid(user.getUserUuid());
     }
 
@@ -192,8 +201,109 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public User updateRole(String userUuid, String role) {
-        return userRepository.updateRole(userUuid, role);
+    public User changerRole(String acteurUuid, String cibleUuid, String nouveauRole) {
+        if (nouveauRole == null || nouveauRole.isBlank()) {
+            throw new ApiException("Le rôle est obligatoire");
+        }
+        String role = nouveauRole.trim().toUpperCase(java.util.Locale.ROOT);
+
+        // Les rôles de l'acteur sont relus en base et non pris dans le jeton :
+        // un administrateur rétrogradé ne doit plus pouvoir agir avec un jeton
+        // encore valide.
+        User acteur = userRepository.getUserByUuid(acteurUuid);
+        Set<String> rolesActeur = roles(acteur);
+        boolean superAdmin = rolesActeur.contains("SUPER_ADMIN");
+        if (!superAdmin && !rolesActeur.contains("ADMIN")) {
+            refuserChangementRole(acteurUuid, cibleUuid, role, "l'acteur n'est ni SUPER_ADMIN ni ADMIN");
+            throw new AccessDeniedException("Seul un administrateur peut changer un rôle");
+        }
+        if (acteurUuid.equals(cibleUuid)) {
+            refuserChangementRole(acteurUuid, cibleUuid, role, "changement de son propre rôle");
+            throw new AccessDeniedException("Vous ne pouvez pas modifier votre propre rôle");
+        }
+
+        User cible = userRepository.getUserByUuid(cibleUuid);
+        Set<String> anciens = roles(cible);
+        boolean toucheUnPrivilege = ROLES_PRIVILEGIES.contains(role) || anciens.stream().anyMatch(ROLES_PRIVILEGIES::contains);
+        if (toucheUnPrivilege && !superAdmin) {
+            refuserChangementRole(acteurUuid, cibleUuid, role, "rôle privilégié donné ou retiré sans être SUPER_ADMIN");
+            throw new AccessDeniedException("Seul un SUPER_ADMIN peut donner ou retirer les rôles ADMIN, ADMIN_BACKOFFICE et SUPER_ADMIN");
+        }
+        if (userRepository.getRoles().stream().noneMatch(r -> role.equals(r.getName()))) {
+            throw new ApiException("Rôle inconnu : " + role);
+        }
+
+        User misAJour = userRepository.updateRole(cibleUuid, role);
+        log.info("Changement de rôle : {} ({}) a fait passer {} ({}) de [{}] à [{}]",
+                acteurUuid, acteur.getEmail(), cibleUuid, cible.getEmail(), String.join(",", anciens), role);
+        return misAJour;
+    }
+
+    /** Rôles qui ouvrent la gestion de toute la plateforme : seul un SUPER_ADMIN les donne ou les retire. */
+    static final Set<String> ROLES_PRIVILEGIES = Set.of("ADMIN", "ADMIN_BACKOFFICE", "SUPER_ADMIN");
+
+    /** Un compte peut porter plusieurs rôles : la lecture les agrège en « A,B ». */
+    private static Set<String> roles(User user) {
+        if (user == null || user.getRole() == null || user.getRole().isBlank()) return Set.of();
+        return java.util.Arrays.stream(user.getRole().split(","))
+                .map(String::trim).filter(r -> !r.isEmpty())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    private void refuserChangementRole(String acteurUuid, String cibleUuid, String role, String motif) {
+        log.warn("Changement de rôle refusé : {} voulait donner [{}] à {} ({})", acteurUuid, role, cibleUuid, motif);
+    }
+
+    // ===== Gestes d'un administrateur sur le compte d'un autre =====
+
+    /** L'administrateur qui agit, relu en base comme pour un changement de rôle. */
+    private record Administrateur(User compte, boolean superAdmin) {}
+
+    private Administrateur exigerAdministrateur(String acteurUuid, String action) {
+        User acteur = userRepository.getUserByUuid(acteurUuid);
+        Set<String> rolesActeur = roles(acteur);
+        boolean superAdmin = rolesActeur.contains("SUPER_ADMIN");
+        if (!superAdmin && !rolesActeur.contains("ADMIN")) {
+            log.warn("{} refusé : {} n'est ni SUPER_ADMIN ni ADMIN", action, acteurUuid);
+            throw new AccessDeniedException("Seul un administrateur peut " + action);
+        }
+        return new Administrateur(acteur, superAdmin);
+    }
+
+    /** Un compte privilégié ne se gère que par un SUPER_ADMIN. */
+    private void exigerDroitSurCompte(Administrateur acteur, User cible, String action) {
+        if (!acteur.superAdmin() && roles(cible).stream().anyMatch(ROLES_PRIVILEGIES::contains)) {
+            log.warn("{} refusé : {} n'est pas SUPER_ADMIN et {} porte un rôle privilégié",
+                    action, acteur.compte().getUserUuid(), cible.getUserUuid());
+            throw new AccessDeniedException("Seul un SUPER_ADMIN peut " + action + " un compte ADMIN, ADMIN_BACKOFFICE ou SUPER_ADMIN");
+        }
+    }
+
+    @Override
+    public User modifierCompteParAdmin(String acteurUuid, String cibleUuid, String firstName, String lastName,
+                                       String email, String phone, String bio, String address) {
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "modifier un compte");
+        User cible = userRepository.getUserByUuid(cibleUuid);
+        exigerDroitSurCompte(acteur, cible, "modifier");
+        User misAJour = userRepository.updateUser(cibleUuid, firstName, lastName, email, phone, bio, address);
+        log.info("Compte modifié par un administrateur : {} ({}) a modifié {} (e-mail {} → {})",
+                acteurUuid, acteur.compte().getEmail(), cibleUuid, cible.getEmail(), email);
+        return misAJour;
+    }
+
+    @Override
+    public User basculerActivationParAdmin(String acteurUuid, String cibleUuid) {
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "bloquer ou débloquer un compte");
+        if (acteurUuid.equals(cibleUuid)) {
+            log.warn("Blocage refusé : {} voulait basculer son propre compte", acteurUuid);
+            throw new AccessDeniedException("Vous ne pouvez pas bloquer ou débloquer votre propre compte");
+        }
+        User cible = userRepository.getUserByUuid(cibleUuid);
+        exigerDroitSurCompte(acteur, cible, "bloquer ou débloquer");
+        User misAJour = userRepository.toggleAccountEnabled(cibleUuid);
+        log.info("Activation basculée par un administrateur : {} ({}) a {} {} ({})", acteurUuid, acteur.compte().getEmail(),
+                misAJour != null && misAJour.isEnabled() ? "débloqué" : "bloqué", cibleUuid, cible.getEmail());
+        return misAJour;
     }
 
     @Override
@@ -219,16 +329,26 @@ public class UserServiceImpl implements UserService {
         }
         var user = userRepository.getUserByUuid(userUuid);
         var passwordToken = userRepository.getPasswordToken(token);
-        if(!Objects.equals(user.getUserId(), passwordToken.getUserId())) {
+        if(!nonNull(passwordToken) || !Objects.equals(user.getUserId(), passwordToken.getUserId())) {
             throw new ApiException("Invalid link. Please try again.");
+        }
+        // L'expiration n'était vérifiée qu'à l'ouverture du lien : un jeton
+        // ouvert à temps restait utilisable indéfiniment pour changer le mot de passe.
+        if(passwordToken.isExpired()) {
+            userRepository.deletePasswordToken(token);
+            throw new ApiException("Link has expired. Please Reset your password again");
         }
         userRepository.updatePassword(userUuid, encoder.encode(password));
         userRepository.deletePasswordToken(user.getUserId());
     }
 
     @Override
-    public List<User> getUsers() {
-        return userRepository.getUsers();
+    public List<User> listerComptes(String acteurUuid) {
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "lister les comptes");
+        List<User> comptes = userRepository.getUsers();
+        if (acteur.superAdmin()) return comptes;
+        // Un ADMIN ne gère pas les comptes privilégiés : il ne les voit pas non plus.
+        return comptes.stream().filter(u -> roles(u).stream().noneMatch(ROLES_PRIVILEGIES::contains)).toList();
     }
 
     @Override

@@ -8,7 +8,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
@@ -59,7 +65,12 @@ public class ResourceServerConfig {
                         // renvoyée vers /error, lui-même protégé, et ressort en 401
                         // « You are not logged in » qui masque la cause réelle.
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/actuator/health","/actuator/info","/user/register/**", "/user/verify/account/**","/user/verify/password/**", "/user/resetpassword/**", "/user/image/**","/user/getUser/**","/user/by-role/**","/user/client/**","/user/offLine/**").permitAll()
+                        // Routes du client Feign, qui appelle sans jeton : l'appel anonyme
+                        // reste accepté (seul le réseau Docker y arrive, la passerelle les
+                        // refuse), mais un jeton d'utilisateur ordinaire est refusé. Sans
+                        // cela, un compte connecté lisait le compte de n'importe qui.
+                        .requestMatchers("/user/getUser/**", "/user/by-role/**").access(feignOuAdministrateur())
+                        .requestMatchers("/actuator/health","/actuator/info","/user/register/**", "/user/verify/account/**","/user/verify/password/**", "/user/resetpassword/**", "/user/image/**","/user/client/**","/user/offLine/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .accessDeniedHandler(new CustomAccessDeniedHandler())
@@ -68,6 +79,22 @@ public class ResourceServerConfig {
                                 .jwtAuthenticationConverter(new JwtConverter())));
 
         return http.build();
+    }
+
+    /**
+     * Accepte l'appel sans jeton (client Feign des autres services) et le jeton
+     * d'un SUPER_ADMIN ou d'un ADMIN ; refuse tout autre jeton. Un jeton
+     * présent mais invalide est rejeté plus tôt, en 401.
+     */
+    static AuthorizationManager<RequestAuthorizationContext> feignOuAdministrateur() {
+        return (authentication, contexte) -> {
+            Authentication qui = authentication.get();
+            boolean sansJeton = qui == null || qui instanceof AnonymousAuthenticationToken;
+            boolean administrateur = qui != null && qui.getAuthorities().stream()
+                    .map(GrantedAuthority::getAuthority)
+                    .anyMatch(r -> r.equals("SUPER_ADMIN") || r.equals("ADMIN"));
+            return new AuthorizationDecision(sansJeton || administrateur);
+        };
     }
 
     //@Bean

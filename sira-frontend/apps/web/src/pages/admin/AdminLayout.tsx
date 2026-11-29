@@ -9,6 +9,9 @@ import { useAuth } from '../../auth-context';
 /** Rôles autorisés à entrer dans le back-office (aligné sur le menu Angular). */
 export const ROLES_ADMIN: RoleName[] = ['SUPER_ADMIN', 'ADMIN', 'ADMIN_BACKOFFICE', 'MANAGER'];
 
+/** Gestion des comptes (page Utilisateurs) : mêmes rôles que GET /user/list côté serveur. */
+export const ROLES_GESTION_COMPTES: RoleName[] = ['SUPER_ADMIN', 'ADMIN'];
+
 export function RequireRole({ roles, children }: { roles: RoleName[]; children: ReactNode }) {
     const { user } = useAuth();
     if (!user) return null; // RequireAuth a déjà géré la redirection
@@ -37,6 +40,8 @@ interface Item {
     icone: string;
     /** Réservé au back-office complet (masqué au MANAGER). */
     backoffice?: boolean;
+    /** Si présent, seuls ces rôles voient l'entrée (en plus de la règle backoffice). */
+    roles?: RoleName[];
     /** Pastille de compteur (voir usePointsAttention). */
     badge?: 'moderation' | 'partenaires';
     end?: boolean;
@@ -100,7 +105,8 @@ const NAV: Section[] = [
     {
         titre: 'Comptes',
         backoffice: true,
-        items: [{ to: '/admin/utilisateurs', libelle: 'Utilisateurs', icone: 'pi-users' }]
+        // La liste des comptes est réservée à SUPER_ADMIN et ADMIN côté serveur.
+        items: [{ to: '/admin/utilisateurs', libelle: 'Utilisateurs', icone: 'pi-users', roles: ROLES_GESTION_COMPTES }]
     }
 ];
 
@@ -157,9 +163,12 @@ export function AdminLayout() {
     const sectionsVisibles = useMemo(
         () =>
             NAV.filter((s) => !s.backoffice || backoffice)
-                .map((s) => ({ ...s, items: s.items.filter((i) => !i.backoffice || backoffice) }))
+                .map((s) => ({
+                    ...s,
+                    items: s.items.filter((i) => (!i.backoffice || backoffice) && (!i.roles || i.roles.some((r) => hasRole(user, r))))
+                }))
                 .filter((s) => s.items.length > 0),
-        [backoffice]
+        [backoffice, user]
     );
     const destinations = useMemo(() => sectionsVisibles.flatMap((s) => s.items), [sectionsVisibles]);
 

@@ -4,125 +4,100 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Microservices application with a Spring Boot backend and a React web frontend for transport ticketing (billetterie) and real estate (immobilier) in Guinea. The mobile app is being rebuilt in React Native (Expo) in `sira-frontend/apps/mobile`; the legacy Flutter app in `mobile_app/` stays until parity.
+Plateforme guinéenne à deux domaines métier : transport (billetterie) et immobilier. Serveur Spring Boot en microservices, site React, application mobile en cours de reconstruction en React Native (Expo) dans `sira-frontend/apps/mobile` ; l'ancienne application Flutter (`mobile_app/`) reste en place jusqu'à la parité. Détail complet : `docs/architecture.md`.
 
 ## Tech Stack
 
-- **Backend**: Java 21, Spring Boot 3.4.1, Spring Cloud 2024.0.0
-- **Web frontend**: React 19 + TypeScript + Vite, PrimeReact 10 (keep ^10, v11 is incompatible), TanStack Query, react-router-dom 7, npm workspaces monorepo in `sira-frontend/`
-- **Mobile**: Expo SDK 58 + Expo Router in `sira-frontend/apps/mobile` (`EXPO_PUBLIC_ENV=test|prod`, defaults to test; run `npx expo start` there, verify with `npx tsc --noEmit`, `npx expo-doctor`, `npx expo export`). Legacy Flutter app in `mobile_app/` until parity. React must stay a single version across the monorepo (currently 19.3.0): a duplicate React breaks the mobile bundle.
-- **Database**: PostgreSQL 16 (port 5433)
-- **Messaging**: Apache Kafka
-- **Auth**: OAuth2 Authorization Server with JWT
-
-## Build Commands
-
-### Backend (from `/microservers`)
-```bash
-# Build all services
-mvn clean package
-
-# Build specific service
-mvn -pl userservice clean package
-
-# Run single service (example)
-mvn -pl userservice spring-boot:run
-
-# Run tests for all services
-mvn test
-
-# Run tests for specific service
-mvn -pl userservice test
-
-# Build Docker images (uses JIB)
-mvn package jib:build
-```
-
-### Web frontend (from `/sira-frontend`)
-```bash
-npm install                                   # Install all workspaces
-npx tsc -b packages/core packages/api-client packages/auth   # Rebuild shared packages (@sira/* resolve via dist/)
-npm run dev --workspace @sira/web             # Vite dev server on port 5173 (proxies API to gateway :9000)
-npm run build --workspace @sira/web           # Production build
-cd e2e && E2E_BASE_URL=http://localhost:5173 E2E_EMAIL=... E2E_PASSWORD=... npx playwright test   # 47 e2e tests (run from e2e/)
-```
-Shared code lives in `packages/` (`@sira/core` models and formatting, `@sira/api-client` typed API, `@sira/auth` PKCE and sessions) and must never be duplicated between web and mobile.
-
-### Database Migrations
-```bash
-# Local environment
-./microservers/migrate-local.sh
-
-# Or manually
-mvn -pl database-migrations compile
-mvn -pl database-migrations flyway:migrate -Plocal
-```
-
-### Docker Compose
-```bash
-# Start infrastructure only (db, kafka, zookeeper)
-docker compose up postgresdb kafka zookeeper -d
-
-# Run migrations
-docker compose --profile migration up flyway-migrations
-
-# Start all services
-docker compose up -d
-```
+- **Serveur** : Java 21, Spring Boot 3.4.1, Spring Cloud 2024.0.0, Maven multi-modules, Lombok
+- **Accès aux données** : SQL écrit à la main avec `JdbcClient`, dans les classes `query/`. Aucune entité JPA (le starter JPA est déclaré mais inutilisé) ; `domain/` contient de simples objets
+- **Base** : PostgreSQL 16 + PostGIS, partagée par tous les services ; port 5433 dans le conteneur, 5435 sur le poste
+- **Messagerie** : Kafka (sujet `NOTIFICATION_TOPIC`) ; **e-mail** : Gmail SMTP (la dépendance SendGrid est inutilisée)
+- **Auth** : Spring Authorization Server (OAuth2, JWT), validation par JWKS dans chaque service
+- **Site** : React 19.3 + TypeScript + Vite, PrimeReact 10, TanStack Query, react-router-dom 7
+- **Mobile** : Expo SDK 58 + Expo Router (`EXPO_PUBLIC_ENV=test|prod`, test par défaut)
+- **Monorepo** `sira-frontend/` (npm workspaces) : `@sira/core` (modèles, statuts, formatage), `@sira/api-client` (API typée), `@sira/auth` (PKCE, sessions), résolus via leur `dist/`
 
 ## Architecture
 
-### Microservices (in `/microservers`)
+### Microservices (`microservers/`)
 
-| Service | Port | Purpose |
-|---------|------|---------|
-| gateway | 9000 | API Gateway - single entry point |
-| authorizationserver | 8090 | OAuth2/JWT authentication |
-| discoveryserver | 5003 | Eureka service registry |
-| userservice | 8095 | User management |
-| billetterieservice | 8097 | Ticketing/events |
-| notificationserver | 8096 | Email notifications (SendGrid) |
-| clients | - | Shared OpenFeign clients |
-| database-migrations | - | Flyway SQL migrations |
+| Service | Port local | Rôle |
+|---|---|---|
+| gateway | 9000 | Point d'entrée unique |
+| authorizationserver | 8090 | OAuth2 / JWT, connexion Google |
+| userservice | 8095 | Comptes, rôles, profils |
+| billetterieservice | 8097 | Offres, commandes, billets, sièges, paiements, rappels planifiés, push |
+| immobilierservice | 8098 | Tout le domaine immobilier (agences, biens, photos, visites, demandes) |
+| notificationserver | 8096 | E-mails consommés depuis Kafka |
+| discoveryserver | 5003 (8761 en prod) | Registre Eureka |
+| clients | – | Client OpenFeign partagé vers userservice |
+| database-migrations | – | Migrations Flyway |
 
-### Gateway Routes
-- `/authorization/**` → authorizationserver
-- `/user/**` → userservice
-- `/billetterie/**` → billetterieservice
-- `/notification/**` → notificationservice
+- **Routes de la passerelle** : `/authorization/**`, `/user/**`, `/billetterie/**`, `/notification/**`, `/immo/**`.
+- **Eureka** : les services s'y inscrivent, mais il ne sert pas au routage en production. La passerelle appelle les services par leur nom de conteneur (`gateway/src/main/resources/application-prod.yml`), et le client Feign passe par `USERSERVICE_URL`. Les ports internes de production diffèrent en partie des ports locaux.
+- **notificationserver** n'est pas déclaré dans les modules du POM parent : il se construit à part (voir les commandes).
+- **Paquets d'un service** : `io.multi.<service>` avec `domain/`, `dto/`, `query/` (SQL), `repository/`, `service/`, `resource/` (REST), `security/` ou `securite/`.
 
-### Service Package Structure
-Each service follows: `io.multi.<servicename>` with subdirectories:
-- `domain/` - JPA entities
-- `dto/` - Data transfer objects
-- `repository/` - Spring Data repositories
-- `service/` - Business logic
-- `resource/` - REST controllers
-- `security/` or `securite/` - Security config
+### Site (`sira-frontend/apps/web/src`)
 
-### Web Frontend Structure (`/sira-frontend/apps/web/src`)
-- `pages/` - Public and client pages (home, auth, reservation, payment return, my trips, agency, compliance)
-- `pages/admin/` - Back-office screens behind `AdminLayout` + `RequireRole`; `ReferentielCrud.tsx` is the generic CRUD, `shared.tsx` holds notifications and confirmations
-- `pages/accueil/` - Static editorial sections of the home page (map, travel guide, services...)
-- `components/` - Shared UI (auth card, error boundary, document title, order confirmation)
-- `api.ts` / `auth-context.tsx` - API client instance and session; styles in `styles.css` plus per-area CSS files
+- `pages/` : pages publiques et client ; `pages/admin/` : back-office derrière `AdminLayout` + `RequireRole` (`ReferentielCrud.tsx` est le CRUD générique) ; `pages/accueil/` : sections éditoriales de l'accueil
+- `components/` : interface partagée ; `api.ts` / `auth-context.tsx` : client API et session
+
+## Règles de travail
+
+- Toute évolution de schéma passe par une nouvelle migration Flyway (`V{n}__{description}.sql`), numérotée après la dernière existante (V45 au 29 novembre 2026). On ne modifie jamais une migration déjà appliquée.
+- Les statuts et modèles partagés entre web et mobile vivent dans `@sira/core` et ne sont jamais dupliqués.
+- Le compteur de places des offres est tenu par des déclencheurs en base (`update_offre_places`, V39) : ne pas le recalculer côté Java sans l'avoir vérifié. Exception existante : le changement de date (`modifierDateCommande`) déplace les places en Java, car le déclencheur ne réagit pas à un changement d'offre.
+- Toute correction dans billetterieservice est accompagnée d'un test.
+- PrimeReact reste en version 10 (la 11 est incompatible) et React en 19.3.0 dans tout le monorepo : une seconde version de React casse le paquet mobile.
+
+## Commandes utiles
+
+### Serveur (depuis `microservers/`)
+```bash
+mvn clean install -DskipTests              # Construit le parent et tous ses modules (hors notificationserver)
+mvn -pl billetterieservice test            # Tests d'un service
+mvn -pl userservice spring-boot:run        # Lance un service
+cd notificationserver && mvn clean package # notificationserver, après le install du parent
+cd notificationserver && mvn spring-boot:run
+cd <service> && mvn -ntp -B verify -DskipTests jib:dockerBuild   # Image Docker locale (comme la CD)
+```
+
+### Migrations locales
+```bash
+./microservers/migrate-local.sh   # Lit DB_USERNAME et DB_PASSWORD dans .env, puis flyway:migrate et flyway:info (profil local, port 5435)
+```
+
+### Site (depuis `sira-frontend/`)
+```bash
+npm install
+npx tsc -b packages/core packages/api-client packages/auth   # Reconstruit les paquets partagés
+npm run dev:web        # Vite sur le port 5173, relaie l'API vers la passerelle :9000
+npm run build          # Construit tous les espaces de travail
+npm run typecheck
+E2E_BASE_URL=http://localhost:5173 E2E_EMAIL=... E2E_PASSWORD=... npm run test:e2e   # Playwright
+```
+
+### Mobile (depuis `sira-frontend/apps/mobile`)
+```bash
+npm run start:test     # expo start avec EXPO_PUBLIC_ENV=test
+npm run typecheck      # tsc --noEmit
+npx expo-doctor
+npm run export:check   # expo export Android de contrôle
+```
+
+### Docker Compose (racine)
+```bash
+docker compose up postgresdb kafka zookeeper -d          # Infrastructure seule
+docker compose --profile migration up flyway-migrations  # Migrations
+docker compose up -d                                     # Pile complète
+```
 
 ## Key Configuration Files
 
-- `.env` / `.env.prod` - Environment variables (DB credentials, OAuth settings)
-- `docker-compose.yml` - Container orchestration
-- `microservers/pom.xml` - Parent Maven POM with shared dependencies
-- `sira-frontend/apps/web/vite.config.ts` - Vite dev proxy (same-origin API calls relayed to the gateway, `/authorization` prefix stripped in dev only)
-- `nginx/` - Host vhosts uploaded by `backend-cd.yml` (prod web on 127.0.0.1:4203, test web on 14203)
-
-## Inter-Service Communication
-
-- **Sync**: OpenFeign clients via Eureka service discovery
-- **Async**: Kafka for event-driven messaging between services
-- **Auth**: JWT tokens validated against authorizationserver JWKS endpoint
-
-## Database
-
-- Single PostgreSQL instance shared by services
-- Migrations in `/microservers/database-migrations/src/main/resources/db/migration/`
-- Migration naming: `V{version}__{description}.sql`
+- `.env` / `.env.prod` : variables d'environnement (identifiants de base, OAuth, paiement)
+- `docker-compose.yml` : orchestration des conteneurs
+- `microservers/pom.xml` : POM parent
+- `sira-frontend/apps/web/vite.config.ts` : relais de développement vers la passerelle (préfixe `/authorization` retiré en dev seulement)
+- `nginx/` : vhosts déposés par `backend-cd.yml` (web de prod sur 127.0.0.1:4203, de test sur 14203)
+- `.github/workflows/` : `backend-ci.yml`, `backend-cd.yml` (production sur déclenchement manuel), `frontend-react-cd.yml`
