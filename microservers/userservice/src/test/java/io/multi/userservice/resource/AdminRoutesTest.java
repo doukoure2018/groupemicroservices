@@ -19,6 +19,7 @@ import java.util.List;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -56,6 +57,16 @@ class AdminRoutesTest {
     void modifierUnAutreCompteEstInterditAuxNonAdministrateurs() throws Exception {
         interdit(patch("/user/super/update"), VOYAGEUR);
         interdit(patch("/user/voyageur-2/update"), TRANSPORTEUR);
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void creerUnCompteEstInterditAuxNonAdministrateurs() throws Exception {
+        String corps = "{\"firstName\":\"A\",\"lastName\":\"B\",\"email\":\"a@exemple.gn\",\"password\":\"motdepasse\",\"roleName\":\"ADMIN\"}";
+        for (RequestPostProcessor qui : List.of(VOYAGEUR, TRANSPORTEUR)) {
+            mvc.perform(post("/user/admin/create").with(qui).contentType(MediaType.APPLICATION_JSON).content(corps))
+                    .andExpect(status().isForbidden());
+        }
         verifyNoInteractions(userService);
     }
 

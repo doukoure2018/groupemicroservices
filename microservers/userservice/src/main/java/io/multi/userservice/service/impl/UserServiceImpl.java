@@ -164,10 +164,16 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @org.springframework.transaction.annotation.Transactional
-    public User createBackofficeUser(String firstName, String lastName, String email,
+    public User createBackofficeUser(String acteurUuid, String firstName, String lastName, String email,
                                      String phone, String password, String roleName) {
         if (roleName == null || !ROLES_BACKOFFICE_AUTORISES.contains(roleName)) {
             throw new ApiException("Rôle non autorisé pour un compte backoffice : " + roleName);
+        }
+        // Sans ce contrôle, un MANAGER (permission user:create) créait un compte ADMIN.
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "créer un compte");
+        if (ROLES_PRIVILEGIES.contains(roleName) && !acteur.superAdmin()) {
+            log.warn("Création refusée : {} n'est pas SUPER_ADMIN et voulait créer un compte {}", acteurUuid, roleName);
+            throw new AccessDeniedException("Seul un SUPER_ADMIN peut créer un compte ADMIN ou ADMIN_BACKOFFICE");
         }
         // Crée le compte (username auto-généré), l'active immédiatement (pas d'email
         // de vérification : c'est l'admin qui le crée avec un mot de passe temporaire).
@@ -178,7 +184,8 @@ public class UserServiceImpl implements UserService {
         if (phone != null && !phone.isBlank()) {
             userRepository.updateUser(user.getUserUuid(), firstName, lastName, email, phone, null, null);
         }
-        log.info("Compte backoffice créé et activé : {} (rôle {})", email, roleName);
+        log.info("Compte backoffice créé et activé : {} (rôle {}) par {} ({})",
+                email, roleName, acteurUuid, acteur.compte().getEmail());
         return userRepository.getUserByUuid(user.getUserUuid());
     }
 

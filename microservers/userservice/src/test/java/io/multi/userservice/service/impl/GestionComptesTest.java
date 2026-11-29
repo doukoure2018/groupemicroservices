@@ -125,6 +125,47 @@ class GestionComptesTest {
         verify(repository).toggleAccountEnabled("admin");
     }
 
+    // ---------- Créer un compte d'administration ----------
+
+    private void creer(String acteur, String role) {
+        service.createBackofficeUser(acteur, "Prénom", "Nom", "cree@exemple.gn", null, "motdepasse", role);
+    }
+
+    private void creationRefusee(String acteur, String role) {
+        assertThrows(AccessDeniedException.class, () -> creer(acteur, role));
+        verify(repository, never()).createAccountUser(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void unManagerNeCreePlusDeCompteAdmin() {
+        creationRefusee("manager", "ADMIN");
+        creationRefusee("manager", "CONTROLEUR");
+        creationRefusee("voyageur", "MANAGER");
+    }
+
+    @Test
+    void unAdminCreeUnControleurMaisPasUnAdmin() {
+        when(repository.getUserByEmail("cree@exemple.gn")).thenReturn(User.builder().userId(99L).userUuid("cree").build());
+        compte("cree", "CONTROLEUR");
+
+        creer("admin", "CONTROLEUR");
+        verify(repository).createAccountUser("Prénom", "Nom", "cree@exemple.gn", null, null, "CONTROLEUR");
+
+        assertThrows(AccessDeniedException.class, () -> creer("admin", "ADMIN"));
+        assertThrows(AccessDeniedException.class, () -> creer("admin", "ADMIN_BACKOFFICE"));
+        verify(repository, never()).createAccountUser(any(), any(), any(), any(), any(), eq("ADMIN"));
+    }
+
+    @Test
+    void unSuperAdminCreeUnAdmin() {
+        when(repository.getUserByEmail("cree@exemple.gn")).thenReturn(User.builder().userId(99L).userUuid("cree").build());
+        compte("cree", "ADMIN");
+
+        creer("super", "ADMIN");
+
+        verify(repository).createAccountUser(any(), any(), any(), any(), any(), eq("ADMIN"));
+    }
+
     private static <T> T eq(T valeur) {
         return org.mockito.ArgumentMatchers.eq(valeur);
     }

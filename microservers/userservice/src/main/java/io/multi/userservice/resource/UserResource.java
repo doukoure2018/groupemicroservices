@@ -243,14 +243,17 @@ public class UserResource {
 
     // ===== Gestion admin des comptes (créer / bloquer / modifier un user ciblé) =====
 
-    /** Admin : crée un compte backoffice (rôle whitelisté, actif, mot de passe temporaire). */
+    /**
+     * Admin : crée un compte backoffice (rôle whitelisté, actif, mot de passe
+     * temporaire). La permission user:create, que porte le rôle MANAGER,
+     * n'ouvre plus cette route : un transporteur pouvait créer un compte ADMIN.
+     */
     @PostMapping("/admin/create")
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN','user:create')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> adminCreateUser(@Valid @RequestBody AdminCreateUserRequest req,
                                                     @NotNull Authentication authentication,
                                                     HttpServletRequest request) {
-        log.info("POST /user/admin/create - {} (rôle {}) par {}", req.getEmail(), req.getRoleName(), authentication.getName());
-        var user = userService.createBackofficeUser(req.getFirstName(), req.getLastName(),
+        var user = userService.createBackofficeUser(authentication.getName(), req.getFirstName(), req.getLastName(),
                 req.getEmail(), req.getPhone(), req.getPassword(), req.getRoleName());
         return created(getUri()).body(getResponse(request, Map.of("user", user), "Utilisateur créé et activé", CREATED));
     }

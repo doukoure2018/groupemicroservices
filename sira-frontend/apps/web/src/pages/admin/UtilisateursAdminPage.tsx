@@ -122,8 +122,11 @@ export function UtilisateursAdminPage() {
         const noms = (rolesQuery.data ?? []).map((r: Role) => r.name);
         const dispo = ROLES_ASSIGNABLES.filter((r) => noms.includes(r));
         const source = dispo.length ? dispo : [...ROLES_ASSIGNABLES];
-        return source.map((r) => ({ label: LIBELLES_ROLE[r] ?? r, value: r }));
-    }, [rolesQuery.data]);
+        // Un ADMIN ne crée ni ADMIN ni ADMIN_BACKOFFICE : le serveur le refuse.
+        return source
+            .filter((r) => estSuperAdmin || !ROLES_PRIVILEGIES.includes(r))
+            .map((r) => ({ label: LIBELLES_ROLE[r] ?? r, value: r }));
+    }, [rolesQuery.data, estSuperAdmin]);
 
     const tousRoles = useMemo(
         () =>
@@ -240,7 +243,7 @@ export function UtilisateursAdminPage() {
                     <h1>Gestion des utilisateurs</h1>
                     <p className="muted">Consultez et gérez les rôles des utilisateurs du système</p>
                 </div>
-                <Button label="Nouvel utilisateur" icon="pi pi-user-plus" onClick={ouvrirCreation} />
+                {peutChangerRoles && <Button label="Nouvel utilisateur" icon="pi pi-user-plus" onClick={ouvrirCreation} />}
             </div>
 
             <div className="stats-ligne">
