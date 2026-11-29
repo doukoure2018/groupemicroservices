@@ -247,6 +247,43 @@ public class UserServiceImpl implements UserService {
         log.warn("Changement de rôle refusé : {} voulait donner [{}] à {} ({})", acteurUuid, role, cibleUuid, motif);
     }
 
+    // ===== Gestes d'un administrateur sur le compte d'un autre =====
+
+    /** L'administrateur qui agit, relu en base comme pour un changement de rôle. */
+    private record Administrateur(User compte, boolean superAdmin) {}
+
+    private Administrateur exigerAdministrateur(String acteurUuid, String action) {
+        User acteur = userRepository.getUserByUuid(acteurUuid);
+        Set<String> rolesActeur = roles(acteur);
+        boolean superAdmin = rolesActeur.contains("SUPER_ADMIN");
+        if (!superAdmin && !rolesActeur.contains("ADMIN")) {
+            log.warn("{} refusé : {} n'est ni SUPER_ADMIN ni ADMIN", action, acteurUuid);
+            throw new AccessDeniedException("Seul un administrateur peut " + action);
+        }
+        return new Administrateur(acteur, superAdmin);
+    }
+
+    /** Un compte privilégié ne se gère que par un SUPER_ADMIN. */
+    private void exigerDroitSurCompte(Administrateur acteur, User cible, String action) {
+        if (!acteur.superAdmin() && roles(cible).stream().anyMatch(ROLES_PRIVILEGIES::contains)) {
+            log.warn("{} refusé : {} n'est pas SUPER_ADMIN et {} porte un rôle privilégié",
+                    action, acteur.compte().getUserUuid(), cible.getUserUuid());
+            throw new AccessDeniedException("Seul un SUPER_ADMIN peut " + action + " un compte ADMIN, ADMIN_BACKOFFICE ou SUPER_ADMIN");
+        }
+    }
+
+    @Override
+    public User modifierCompteParAdmin(String acteurUuid, String cibleUuid, String firstName, String lastName,
+                                       String email, String phone, String bio, String address) {
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "modifier un compte");
+        User cible = userRepository.getUserByUuid(cibleUuid);
+        exigerDroitSurCompte(acteur, cible, "modifier");
+        User misAJour = userRepository.updateUser(cibleUuid, firstName, lastName, email, phone, bio, address);
+        log.info("Compte modifié par un administrateur : {} ({}) a modifié {} (e-mail {} → {})",
+                acteurUuid, acteur.compte().getEmail(), cibleUuid, cible.getEmail(), email);
+        return misAJour;
+    }
+
     @Override
     public void resetPassword(String email) {
         var user = userRepository.getUserByEmail(email);

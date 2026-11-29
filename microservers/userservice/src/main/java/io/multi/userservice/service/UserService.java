@@ -34,6 +34,13 @@ public interface UserService {
      * @param acteurUuid compte connecté qui demande le changement (sujet du jeton)
      */
     User changerRole(String acteurUuid, String cibleUuid, String nouveauRole);
+
+    /**
+     * Un administrateur modifie le compte d'un autre (nom, e-mail, téléphone).
+     * SUPER_ADMIN ou ADMIN, et un compte privilégié seulement par un SUPER_ADMIN.
+     */
+    User modifierCompteParAdmin(String acteurUuid, String cibleUuid, String firstName, String lastName,
+                                String email, String phone, String bio, String address);
     void resetPassword(String email);
     void doResetPassword(String userUuid, String token, String password, String confirmPassword);
     List<User> getUsers();

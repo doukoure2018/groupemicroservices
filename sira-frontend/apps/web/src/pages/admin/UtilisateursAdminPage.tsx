@@ -83,6 +83,8 @@ export function UtilisateursAdminPage() {
     // Personne ne change son propre rôle ; un ADMIN ne touche pas aux comptes privilégiés.
     const peutChangerRoleDe = (u: User) =>
         peutChangerRoles && u.userUuid !== moi?.userUuid && (estSuperAdmin || !portePrivilege(u.role));
+    // Mêmes règles que le serveur : SUPER_ADMIN ou ADMIN, comptes privilégiés réservés au SUPER_ADMIN.
+    const peutGererCompte = (u: User) => peutChangerRoles && (estSuperAdmin || !portePrivilege(u.role));
     const CLE = ['admin-utilisateurs'];
 
     const usersQuery = useQuery({ queryKey: CLE, queryFn: async () => (await api.users.list()).data.users ?? [] });
@@ -278,7 +280,9 @@ export function UtilisateursAdminPage() {
                     header="Actions"
                     body={(u: User) => (
                         <div className="cellule-actions">
-                            <Button icon="pi pi-user-edit" rounded text severity="secondary" tooltip="Modifier les infos" onClick={() => ouvrirEdition(u)} />
+                            {peutGererCompte(u) && (
+                                <Button icon="pi pi-user-edit" rounded text severity="secondary" tooltip="Modifier les infos" onClick={() => ouvrirEdition(u)} />
+                            )}
                             {peutChangerRoleDe(u) && (
                                 <Button icon="pi pi-shield" rounded text severity="info" tooltip="Modifier le rôle" onClick={() => ouvrirRole(u)} />
                             )}

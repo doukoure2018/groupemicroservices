@@ -266,16 +266,20 @@ public class UserResource {
         return ok(getResponse(request, Map.of("user", user), "Statut du compte modifié", OK));
     }
 
-    /** Admin : modifie un user ciblé par uuid (nom, prénom, email, téléphone). */
+    /**
+     * Admin : modifie un user ciblé par uuid (nom, prénom, email, téléphone).
+     * La permission user:update n'ouvre plus cette route : le rôle USER la porte,
+     * et tout voyageur pouvait changer l'e-mail d'un autre compte puis le
+     * reprendre par « mot de passe oublié ».
+     */
     @PatchMapping("/{userUuid}/update")
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN','user:update')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> adminUpdateUser(@PathVariable("userUuid") String userUuid,
                                                     @RequestBody UserRequest user,
                                                     @NotNull Authentication authentication,
                                                     HttpServletRequest request) {
-        log.info("PATCH /user/{}/update par {}", userUuid, authentication.getName());
-        var updated = userService.updateUser(userUuid, user.getFirstName(), user.getLastName(),
-                user.getEmail(), user.getPhone(), user.getBio(), user.getAddress());
+        var updated = userService.modifierCompteParAdmin(authentication.getName(), userUuid, user.getFirstName(),
+                user.getLastName(), user.getEmail(), user.getPhone(), user.getBio(), user.getAddress());
         return ok(getResponse(request, Map.of("user", updated), "Utilisateur mis à jour", OK));
     }
     // When user is logged in
