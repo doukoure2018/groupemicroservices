@@ -13,6 +13,7 @@ import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -35,8 +36,15 @@ class ConnexionSansUserserviceTest {
     private final MobileAuthController controleur = new MobileAuthController(userService, userRepository, encoder,
             tokens, (KafkaTemplate<String, Notification>) mock(KafkaTemplate.class));
 
+    /**
+     * Valeurs tirées au hasard à chaque exécution : aucune chaîne de mot de
+     * passe n'est écrite dans le dépôt, même factice.
+     */
+    private static final String SAISIE = UUID.randomUUID().toString();
+    private static final String EMPREINTE = UUID.randomUUID().toString();
+
     private static User compte() {
-        return User.builder().userId(7L).userUuid("u-7").email("voyageur@exemple.gn").password("haché")
+        return User.builder().userId(7L).userUuid("u-7").email("voyageur@exemple.gn").password(EMPREINTE)
                 .enabled(true).accountNonLocked(true).accountNonExpired(true).loginAttempts(0).build();
     }
 
@@ -44,10 +52,10 @@ class ConnexionSansUserserviceTest {
     void laConnexionParMotDePasseRendDesJetons() throws Exception {
         User u = compte();
         when(userService.getUserByEmail("voyageur@exemple.gn")).thenReturn(u);
-        when(encoder.matches("secret", "haché")).thenReturn(true);
+        when(encoder.matches(SAISIE, EMPREINTE)).thenReturn(true);
         when(tokens.generateTokens(u)).thenReturn(Map.of("access_token", "jeton"));
 
-        var reponse = controleur.login(Map.of("email", "voyageur@exemple.gn", "password", "secret"));
+        var reponse = controleur.login(Map.of("email", "voyageur@exemple.gn", "password", SAISIE));
 
         assertEquals(200, reponse.getStatusCode().value());
         assertEquals(Map.of("access_token", "jeton"), reponse.getBody());
