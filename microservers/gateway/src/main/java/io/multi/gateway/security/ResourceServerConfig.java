@@ -64,6 +64,12 @@ public class ResourceServerConfig {
                         // avec le vrai statut HTTP et le bon corps d'erreur — pas un 401
                         // trompeur "You are not logged in" qui masque la cause réelle.
                         .requestMatchers("/error").permitAll()
+                        // Routes internes de userservice : servies au seul client Feign,
+                        // qui appelle userservice directement sur le réseau Docker sans
+                        // passer par ici. Depuis l'extérieur, personne ne doit les
+                        // atteindre, même connecté : elles rendaient le compte de
+                        // n'importe quel utilisateur, et /credential son mot de passe haché.
+                        .requestMatchers("/user/getUser/**", "/user/by-role/**", "/user/credential/**", "/user/user/**").denyAll()
                         .requestMatchers("/actuator/health","/actuator/info","/user/register/**", "/user/verify/account/**","/user/verify/password/**", "/user/resetpassword/**", "/user/image/**").permitAll()
                         // FUITE RGPD #24 corrigée : "user/getUser/**" RETIRÉ du permitAll public.
                         // Quiconque sans JWT lisait email/phone/firstName/lastName d'un user par ID
