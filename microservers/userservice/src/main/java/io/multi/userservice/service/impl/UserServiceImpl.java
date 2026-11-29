@@ -329,8 +329,14 @@ public class UserServiceImpl implements UserService {
         }
         var user = userRepository.getUserByUuid(userUuid);
         var passwordToken = userRepository.getPasswordToken(token);
-        if(!Objects.equals(user.getUserId(), passwordToken.getUserId())) {
+        if(!nonNull(passwordToken) || !Objects.equals(user.getUserId(), passwordToken.getUserId())) {
             throw new ApiException("Invalid link. Please try again.");
+        }
+        // L'expiration n'était vérifiée qu'à l'ouverture du lien : un jeton
+        // ouvert à temps restait utilisable indéfiniment pour changer le mot de passe.
+        if(passwordToken.isExpired()) {
+            userRepository.deletePasswordToken(token);
+            throw new ApiException("Link has expired. Please Reset your password again");
         }
         userRepository.updatePassword(userUuid, encoder.encode(password));
         userRepository.deletePasswordToken(user.getUserId());
