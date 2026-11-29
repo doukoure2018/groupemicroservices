@@ -58,4 +58,11 @@ class AdminRoutesTest {
         interdit(patch("/user/voyageur-2/update"), TRANSPORTEUR);
         verifyNoInteractions(userService);
     }
+
+    @Test
+    void bloquerUnCompteEstInterditAuxNonAdministrateurs() throws Exception {
+        interdit(patch("/user/super/toggle-enabled"), VOYAGEUR);
+        interdit(patch("/user/voyageur/toggle-enabled"), TRANSPORTEUR);
+        verifyNoInteractions(userService);
+    }
 }

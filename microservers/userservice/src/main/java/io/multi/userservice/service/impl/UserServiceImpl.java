@@ -285,6 +285,21 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    public User basculerActivationParAdmin(String acteurUuid, String cibleUuid) {
+        Administrateur acteur = exigerAdministrateur(acteurUuid, "bloquer ou débloquer un compte");
+        if (acteurUuid.equals(cibleUuid)) {
+            log.warn("Blocage refusé : {} voulait basculer son propre compte", acteurUuid);
+            throw new AccessDeniedException("Vous ne pouvez pas bloquer ou débloquer votre propre compte");
+        }
+        User cible = userRepository.getUserByUuid(cibleUuid);
+        exigerDroitSurCompte(acteur, cible, "bloquer ou débloquer");
+        User misAJour = userRepository.toggleAccountEnabled(cibleUuid);
+        log.info("Activation basculée par un administrateur : {} ({}) a {} {} ({})", acteurUuid, acteur.compte().getEmail(),
+                misAJour != null && misAJour.isEnabled() ? "débloqué" : "bloqué", cibleUuid, cible.getEmail());
+        return misAJour;
+    }
+
+    @Override
     public void resetPassword(String email) {
         var user = userRepository.getUserByEmail(email);
         var passwordToken = userRepository.getPasswordToken(user.getUserId());

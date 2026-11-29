@@ -83,6 +83,48 @@ class GestionComptesTest {
         verify(repository).updateUser(eq("admin"), any(), any(), any(), any(), any(), any());
     }
 
+    // ---------- Bloquer ou débloquer un autre compte ----------
+
+    private void blocageRefuse(String acteur, String cible) {
+        assertThrows(AccessDeniedException.class, () -> service.basculerActivationParAdmin(acteur, cible));
+        verify(repository, never()).toggleAccountEnabled(anyString());
+    }
+
+    @Test
+    void unVoyageurNeBloquePersonne() {
+        blocageRefuse("voyageur", "super");
+        blocageRefuse("voyageur", "voyageur-2");
+        blocageRefuse("manager", "voyageur");
+    }
+
+    @Test
+    void personneNeBasculeSonPropreCompte() {
+        blocageRefuse("admin", "admin");
+        blocageRefuse("super", "super");
+    }
+
+    @Test
+    void unAdminBloqueUnCompteOrdinaireMaisPasUnComptePrivilegie() {
+        when(repository.toggleAccountEnabled("voyageur")).thenReturn(User.builder().userUuid("voyageur").enabled(false).build());
+
+        service.basculerActivationParAdmin("admin", "voyageur");
+        verify(repository).toggleAccountEnabled("voyageur");
+
+        assertThrows(AccessDeniedException.class, () -> service.basculerActivationParAdmin("admin", "super"));
+        assertThrows(AccessDeniedException.class, () -> service.basculerActivationParAdmin("admin", "backoffice"));
+        verify(repository, never()).toggleAccountEnabled("super");
+        verify(repository, never()).toggleAccountEnabled("backoffice");
+    }
+
+    @Test
+    void unSuperAdminBloqueUnAdmin() {
+        when(repository.toggleAccountEnabled("admin")).thenReturn(User.builder().userUuid("admin").enabled(false).build());
+
+        service.basculerActivationParAdmin("super", "admin");
+
+        verify(repository).toggleAccountEnabled("admin");
+    }
+
     private static <T> T eq(T valeur) {
         return org.mockito.ArgumentMatchers.eq(valeur);
     }

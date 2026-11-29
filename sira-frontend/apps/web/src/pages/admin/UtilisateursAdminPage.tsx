@@ -286,15 +286,17 @@ export function UtilisateursAdminPage() {
                             {peutChangerRoleDe(u) && (
                                 <Button icon="pi pi-shield" rounded text severity="info" tooltip="Modifier le rôle" onClick={() => ouvrirRole(u)} />
                             )}
-                            <Button
-                                icon={u.enabled ? 'pi pi-lock' : 'pi pi-lock-open'}
-                                rounded
-                                text
-                                severity={u.enabled ? 'danger' : 'success'}
-                                tooltip={u.enabled ? 'Bloquer le compte' : 'Débloquer le compte'}
-                                disabled={basculerActivation.isPending}
-                                onClick={() => confirmerBascule(u)}
-                            />
+                            {peutGererCompte(u) && u.userUuid !== moi?.userUuid && (
+                                <Button
+                                    icon={u.enabled ? 'pi pi-lock' : 'pi pi-lock-open'}
+                                    rounded
+                                    text
+                                    severity={u.enabled ? 'danger' : 'success'}
+                                    tooltip={u.enabled ? 'Bloquer le compte' : 'Débloquer le compte'}
+                                    disabled={basculerActivation.isPending}
+                                    onClick={() => confirmerBascule(u)}
+                                />
+                            )}
                         </div>
                     )}
                 />

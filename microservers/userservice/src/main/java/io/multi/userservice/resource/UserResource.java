@@ -255,14 +255,16 @@ public class UserResource {
         return created(getUri()).body(getResponse(request, Map.of("user", user), "Utilisateur créé et activé", CREATED));
     }
 
-    /** Admin : bloque/débloque un user ciblé par uuid (toggle enabled). */
+    /**
+     * Admin : bloque/débloque un user ciblé par uuid (toggle enabled). La
+     * permission user:update, que porte le rôle USER, n'ouvre plus cette route.
+     */
     @PatchMapping("/{userUuid}/toggle-enabled")
-    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN','user:update')")
+    @PreAuthorize("hasAnyAuthority('SUPER_ADMIN','ADMIN')")
     public ResponseEntity<Response> adminToggleEnabled(@PathVariable("userUuid") String userUuid,
                                                        @NotNull Authentication authentication,
                                                        HttpServletRequest request) {
-        log.info("PATCH /user/{}/toggle-enabled par {}", userUuid, authentication.getName());
-        var user = userService.toggleAccountEnabled(userUuid);
+        var user = userService.basculerActivationParAdmin(authentication.getName(), userUuid);
         return ok(getResponse(request, Map.of("user", user), "Statut du compte modifié", OK));
     }
 

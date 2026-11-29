@@ -41,6 +41,9 @@ public interface UserService {
      */
     User modifierCompteParAdmin(String acteurUuid, String cibleUuid, String firstName, String lastName,
                                 String email, String phone, String bio, String address);
+
+    /** Un administrateur bloque ou débloque le compte d'un autre, jamais le sien. */
+    User basculerActivationParAdmin(String acteurUuid, String cibleUuid);
     void resetPassword(String email);
     void doResetPassword(String userUuid, String token, String password, String confirmPassword);
     List<User> getUsers();
